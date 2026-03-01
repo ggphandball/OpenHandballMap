@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HandballMap — Public Courts Finder</title>
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Barlow+Condensed:wght@400;600;700;800&family=Barlow:wght@400;500&display=swap" rel="stylesheet">
+
+<style>
+  :root {
+    --ink: #23382c;
+    --paper: #f4f1eb;
+    --court: #e8533a;
+    --court-dim: #c94428;
+    --accent: #2c6e49;
+    --muted: #8a8375;
+    --panel: #fffdf8;
+    --border: #d4cfc4;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Barlow', sans-serif, system-ui;
+    background: var(--paper);
+    color: var(--ink);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; height: 52px;
+    background: var(--ink); color: var(--paper);
+    flex-shrink: 0; z-index: 1000;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-icon { font-size: 18px; line-height: 1; }
+  .logo-text { font-family: 'Barlow Condensed', sans-serif; font-weight: 800; font-size: 20px; letter-spacing: 0.04em; text-transform: uppercase; }
+  .logo-text span { color: var(--court); }
+  .header-meta { font-family: 'DM Mono', monospace; font-size: 11px; color: rgba(244,241,235,0.4); letter-spacing: 0.06em; text-transform: uppercase; }
+  .header-right { display: flex; align-items: center; gap: 14px; }
+  .sponsor-credit { font-family: 'DM Mono', monospace; font-size: 10px; color: rgba(244,241,235,0.28); letter-spacing: 0.05em; border-left: 1px solid rgba(244,241,235,0.1); padding-left: 14px; white-space: nowrap; }
+  .osm-badge { font-family: 'DM Mono', monospace; font-size: 10px; padding: 3px 8px; border: 1px solid rgba(244,241,235,0.2); border-radius: 2px; color: rgba(244,241,235,0.4); letter-spacing: 0.05em; text-transform: uppercase; }
+
+  /* ── TOOLBAR ── */
+  .toolbar {
+    display: flex; align-items: center; padding: 0 20px; height: 42px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    flex-shrink: 0; z-index: 999;
+  }
+  .toolbar-group { display: flex; align-items: center; border-right: 1px solid var(--border); padding-right: 16px; margin-right: 16px; }
+  .toolbar-label { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; margin-right: 10px; white-space: nowrap; }
+  .filter-chip { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; padding: 4px 10px; border: 1.5px solid var(--border); border-radius: 2px; background: transparent; color: var(--muted); cursor: pointer; margin-right: 4px; transition: all 0.12s; }
+  .filter-chip.active { background: var(--court); border-color: var(--court); color: white; }
+  .filter-chip:hover:not(.active) { border-color: var(--ink); color: var(--ink); }
+  .result-count { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); margin-left: auto; }
+  .result-count strong { color: var(--ink); font-weight: 500; }
+
+  /* ── REGION BAR ── */
+  .region-bar {
+    display: flex; align-items: stretch; height: 36px;
+    background: var(--ink); flex-shrink: 0; z-index: 998;
+    border-bottom: 2px solid rgba(0,0,0,0.2);
+  }
+  .region-label { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(244,241,235,0.3); padding: 0 14px; display: flex; align-items: center; border-right: 1px solid rgba(255,255,255,0.07); white-space: nowrap; flex-shrink: 0; }
+  .region-btn { display: flex; align-items: center; gap: 8px; padding: 0 16px; border: none; background: transparent; cursor: pointer; border-right: 1px solid rgba(255,255,255,0.07); transition: background 0.15s; position: relative; }
+  .region-btn:hover { background: rgba(255,255,255,0.06); }
+  .region-btn.active { background: rgba(232,83,58,0.18); }
+  .region-btn.active::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 2px; background: var(--court); }
+  .region-name { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(244,241,235,0.75); white-space: nowrap; transition: color 0.15s; }
+  .region-btn:hover .region-name, .region-btn.active .region-name { color: rgba(244,241,235,1); }
+
+  /* ── MAIN ── */
+  .main { display: flex; flex: 1; overflow: hidden; }
+
+  /* ── SIDEBAR ── */
+  .sidebar { width: 300px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+  .sidebar-header { padding: 14px 16px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  .sidebar-title { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .search-box { display: flex; align-items: center; gap: 8px; border: 1.5px solid var(--border); border-radius: 2px; padding: 6px 10px; background: white; transition: border-color 0.12s; }
+  .search-box:focus-within { border-color: var(--ink); }
+  .search-box input { border: none; outline: none; font-family: 'Barlow', sans-serif; font-size: 13px; color: var(--ink); background: transparent; width: 100%; }
+  .search-box input::placeholder { color: var(--muted); }
+  .search-icon { color: var(--muted); font-size: 15px; flex-shrink: 0; }
+  .court-list { overflow-y: auto; flex: 1; }
+  .court-item { padding: 12px 16px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background 0.1s; border-left: 3px solid transparent; }
+  .court-item:hover { background: #f9f7f2; }
+  .court-item.active { background: #fff8f6; border-left-color: var(--court); padding-left: 13px; }
+  .court-name { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 15px; letter-spacing: 0.02em; margin-bottom: 3px; }
+  .court-meta { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--muted); letter-spacing: 0.04em; display: flex; gap: 10px; }
+  .court-tags { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
+  .tag { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 6px; border-radius: 1px; background: #eceae3; color: var(--muted); }
+  .tag.lit { background: #fff3cd; color: #7a5c00; }
+  .tag.outdoor { background: #d6ede0; color: #2c6e49; }
+  .tag.indoor { background: #dde8f5; color: #1a4a7a; }
+  .tag.free { background: #fde8e4; color: #c94428; }
+  .tag.wall1 { background: #e8eaf6; color: #3949ab; }
+  .tag.wall3 { background: #fce4ec; color: #c2185b; }
+  .tag.wall4 { background: #e8f5e9; color: #2e7d32; }
+  .no-results { padding: 24px 16px; font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); text-align: center; line-height: 1.7; }
+  .no-results a { color: var(--court); text-decoration: none; }
+
+  /* ── MAP ── */
+  #map { flex: 1; position: relative; }
+
+  /* Leaflet overrides */
+  .leaflet-control-zoom { border: 1.5px solid var(--border) !important; border-radius: 2px !important; box-shadow: none !important; }
+  .leaflet-control-zoom a { font-family: 'Barlow Condensed', sans-serif !important; font-weight: 700 !important; color: var(--ink) !important; background: var(--panel) !important; border-color: var(--border) !important; line-height: 26px !important; }
+  .leaflet-control-zoom a:hover { background: var(--paper) !important; }
+  .leaflet-control-attribution { font-family: 'DM Mono', monospace !important; font-size: 9px !important; }
+
+  /* ── LOADING BAR ── */
+  .loading-bar { position: absolute; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--court), var(--accent), var(--court)); background-size: 200% 100%; animation: shimmer 1.2s infinite; z-index: 2000; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .loading-bar.active { opacity: 1; }
+  @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+
+  /* ── MAP STATS ── */
+  .map-stats { position: absolute; top: 16px; right: 16px; z-index: 1000; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+  .stat-pill { background: var(--ink); color: var(--paper); font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 0.06em; padding: 5px 10px; border-radius: 1px; text-transform: uppercase; white-space: nowrap; }
+  .stat-pill strong { color: var(--court); font-weight: 500; }
+  .stat-pill.error { background: #c94428; }
+
+  /* ── LEGEND ── */
+  .map-legend { position: absolute; bottom: 28px; left: 16px; background: var(--panel); border: 1.5px solid var(--border); border-radius: 2px; padding: 10px 12px; z-index: 1000; font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 0.04em; pointer-events: none; }
+  .legend-title { text-transform: uppercase; color: var(--muted); margin-bottom: 7px; font-size: 9px; }
+  .legend-row { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; color: var(--ink); }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid white; flex-shrink: 0; }
+
+  /* ── DETAIL PANEL ── */
+  .detail-panel { position: absolute; bottom: 28px; right: 16px; width: 290px; background: var(--panel); border: 1.5px solid var(--border); border-radius: 2px; box-shadow: 4px 4px 0 rgba(35,56,44,0.1); z-index: 1000; overflow: hidden; transform: translateY(16px); opacity: 0; pointer-events: none; transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+  .detail-panel.visible { transform: translateY(0); opacity: 1; pointer-events: all; }
+  .detail-header { background: var(--court); padding: 12px 14px; display: flex; align-items: flex-start; justify-content: space-between; }
+  .detail-header-name { font-family: 'Barlow Condensed', sans-serif; font-weight: 800; font-size: 17px; letter-spacing: 0.02em; color: white; line-height: 1.2; }
+  .detail-close { background: none; border: none; color: rgba(255,255,255,0.7); font-size: 18px; cursor: pointer; padding: 0 0 0 8px; flex-shrink: 0; }
+  .detail-body { padding: 14px; }
+  .detail-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .detail-key { font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .detail-val { font-weight: 500; font-size: 13px; max-width: 170px; text-align: right; }
+  .detail-divider { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
+  .detail-links { display: flex; gap: 12px; }
+  .osm-link { display: flex; align-items: center; gap: 5px; font-family: 'DM Mono', monospace; font-size: 10px; color: var(--muted); text-decoration: none; letter-spacing: 0.04em; transition: color 0.1s; }
+  .osm-link:hover { color: var(--ink); }
+
+  /* ── ZOOM NOTICE ── */
+  .zoom-notice { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--ink); color: var(--paper); font-family: 'DM Mono', monospace; font-size: 12px; letter-spacing: 0.06em; padding: 12px 20px; border-radius: 2px; z-index: 1000; text-align: center; line-height: 1.6; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+  .zoom-notice.visible { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">🔵</div>
+    <div class="logo-text">Handball<span>Map</span></div>
+  </div>
+  <div class="header-meta">Public courts · powered by OpenStreetMap</div>
+  <div class="header-right">
+    <div class="sponsor-credit">Brought to you by the Golden Gate Park Handball Club</div>
+    <div class="osm-badge">© OSM contributors</div>
+  </div>
+</header>
+
+<div class="toolbar">
+  <div class="toolbar-group">
+    <span class="toolbar-label">Type</span>
+    <button class="filter-chip active" onclick="setFilter('type','all',this)">All</button>
+    <button class="filter-chip" onclick="setFilter('type','1_wall',this)">1-Wall</button>
+    <button class="filter-chip" onclick="setFilter('type','3_wall',this)">3-Wall</button>
+    <button class="filter-chip" onclick="setFilter('type','4_wall',this)">4-Wall</button>
+  </div>
+  <div class="toolbar-group">
+    <span class="toolbar-label">Access</span>
+    <button class="filter-chip active" onclick="setFilter('access','all',this)">All</button>
+    <button class="filter-chip" onclick="setFilter('access','yes',this)">Public</button>
+    <button class="filter-chip" onclick="setFilter('access','private',this)">Private</button>
+  </div>
+  <div class="toolbar-group" style="border-right:none;margin-right:0;">
+    <span class="toolbar-label">Lighting</span>
+    <button class="filter-chip" onclick="toggleLit(this)">Lit ☀</button>
+  </div>
+  <div class="result-count"><strong id="countDisplay">—</strong> courts in view</div>
+</div>
+
+<div class="region-bar">
+  <div class="region-label">Jump to</div>
+  <button class="region-btn" onclick="jumpTo('sf')"><span class="region-name">SF Bay Area</span></button>
+  <button class="region-btn" onclick="jumpTo('chicago')"><span class="region-name">Chicago</span></button>
+  <button class="region-btn" onclick="jumpTo('la')"><span class="region-name">Los Angeles</span></button>
+  <button class="region-btn" onclick="jumpTo('nyc')"><span class="region-name">New York</span></button>
+</div>
+
+<div class="main">
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-title" id="sidebarTitle">Courts in view</div>
+      <div class="search-box">
+        <span class="search-icon">⌕</span>
+        <input type="text" id="searchInput" placeholder="Search by name or address…" oninput="onSearch()">
+      </div>
+    </div>
+    <div class="court-list" id="courtList">
+      <div class="no-results">Loading map…</div>
+    </div>
+  </div>
+
+  <div id="map">
+    <div class="loading-bar" id="loadingBar"></div>
+    <div class="map-stats">
+      <div class="stat-pill" id="statZoom">Zoom: <strong>—</strong></div>
+      <div class="stat-pill" id="statCount"><strong>—</strong> courts visible</div>
+    </div>
+    <div class="map-legend">
+      <div class="legend-title">Court type</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#e8533a;box-shadow:0 0 0 1.5px #e8533a;"></div>Outdoor</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#2c6e49;box-shadow:0 0 0 1.5px #2c6e49;"></div>Indoor</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#c17900;box-shadow:0 0 0 1.5px #c17900;"></div>Lit</div>
+    </div>
+    <div class="zoom-notice" id="zoomNotice">Zoom in to load courts</div>
+    <div class="detail-panel" id="detailPanel">
+      <div class="detail-header">
+        <div class="detail-header-name" id="detailName">—</div>
+        <button class="detail-close" onclick="closeDetail()">✕</button>
+      </div>
+      <div class="detail-body">
+        <div class="detail-row"><span class="detail-key">Court Type</span><span class="detail-val" id="detailType">—</span></div>
+        <div class="detail-row"><span class="detail-key">Surface</span><span class="detail-val" id="detailSurface">—</span></div>
+        <div class="detail-row"><span class="detail-key">Access</span><span class="detail-val" id="detailAccess">—</span></div>
+        <div class="detail-row"><span class="detail-key">Lit</span><span class="detail-val" id="detailLit">—</span></div>
+        <div class="detail-row"><span class="detail-key">Operator</span><span class="detail-val" id="detailOperator">—</span></div>
+        <hr class="detail-divider">
+        <div class="detail-links">
+          <a href="#" class="osm-link" id="detailOsmLink" target="_blank">↗ OpenStreetMap</a>
+          <a href="#" class="osm-link" id="detailEditLink" target="_blank">✎ Edit in OSM</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Config ──
+const MIN_ZOOM = 11;       // Don't query below this zoom
+const DEBOUNCE_MS = 600;   // Wait this long after map stops moving before querying
+const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+
+// ── Regions ──
+const REGIONS = {
+  sf:      { label: 'SF Bay Area', center: [37.760, -122.435], zoom: 12 },
+  chicago: { label: 'Chicago',     center: [41.878, -87.630],  zoom: 12 },
+  la:      { label: 'Los Angeles', center: [34.052, -118.243], zoom: 12 },
+  nyc:     { label: 'New York',    center: [40.728, -73.935],  zoom: 12 },
+};
+
+// ── State ──
+let allCourts = [];       // All courts fetched for current viewport
+let filteredCourts = [];  // After filters applied
+let filters = { type: 'all', access: 'all', litOnly: false };
+let searchQuery = '';
+let activeId = null;
+let debounceTimer = null;
+let activeMarkers = {};   // osmId → Leaflet marker
+let activeRegion = null;
+
+// ── Map init ──
+const map = L.map('map', { zoomControl: true }).setView([39.5, -98.35], 4);
+
+// Carto Positron — clean, understated, free
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/">CARTO</a>',
+  subdomains: 'abcd',
+  maxZoom: 19
+}).addTo(map);
+
+// ── Overpass query ──
+function buildQuery(bbox) {
+  // bbox = [south, west, north, east]
+  const b = bbox.join(',');
+  return `
+    [out:json][timeout:25];
+    (
+      node["sport"="american_handball"](${b});
+      way["sport"="american_handball"](${b});
+      node["sport"="handball"]["sport"!="handball"](${b});
+    );
+    out body;
+    >;
+    out skel qt;
+  `;
+}
+
+async function fetchCourts() {
+  const zoom = map.getZoom();
+
+  // Update zoom stat
+  document.getElementById('statZoom').innerHTML = `Zoom: <strong>${zoom}</strong>`;
+
+  // Don't query if zoomed out too far
+  if (zoom < MIN_ZOOM) {
+    document.getElementById('zoomNotice').classList.add('visible');
+    document.getElementById('statCount').innerHTML = `<strong>—</strong> courts visible`;
+    document.getElementById('countDisplay').textContent = '—';
+    clearMarkers();
+    allCourts = [];
+    renderList();
+    return;
+  }
+
+  document.getElementById('zoomNotice').classList.remove('visible');
+  showLoading(true);
+
+  const b = map.getBounds();
+  const bbox = [
+    b.getSouth().toFixed(5),
+    b.getWest().toFixed(5),
+    b.getNorth().toFixed(5),
+    b.getEast().toFixed(5)
+  ];
+
+  const query = buildQuery(bbox);
+
+  try {
+    const resp = await fetch(OVERPASS_URL, {
+      method: 'POST',
+      body: 'data=' + encodeURIComponent(query)
+    });
+
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    processResults(data.elements);
+
+  } catch (err) {
+    console.error('Overpass error:', err);
+    showError('Could not load courts — check connection');
+  } finally {
+    showLoading(false);
+  }
+}
+
+// ── Process Overpass results ──
+function processResults(elements) {
+  // Build a lookup for way centroids
+  const nodes = {};
+  elements.forEach(e => { if (e.type === 'node') nodes[e.id] = e; });
+
+  const courts = [];
+  elements.forEach(el => {
+    if (el.type !== 'node' && el.type !== 'way') return;
+    const tags = el.tags || {};
+    if (!tags.sport || !tags.sport.includes('handball')) return;
+
+    // Get lat/lng — for ways, use centre or average member nodes
+    let lat, lng;
+    if (el.type === 'node') {
+      lat = el.lat; lng = el.lon;
+    } else if (el.type === 'way' && el.nodes) {
+      const memberNodes = el.nodes.map(id => nodes[id]).filter(Boolean);
+      if (!memberNodes.length) return;
+      lat = memberNodes.reduce((s, n) => s + n.lat, 0) / memberNodes.length;
+      lng = memberNodes.reduce((s, n) => s + n.lon, 0) / memberNodes.length;
+    }
+    if (!lat || !lng) return;
+
+    courts.push({
+      id: `${el.type}/${el.id}`,
+      osmId: el.id,
+      osmType: el.type,
+      lat, lng,
+      name: tags.name || tags['name:en'] || null,
+      courtType: tags['american_handball:court_type'] || null,
+      surface: tags.surface || null,
+      access: tags.access || null,
+      lit: tags.lit || null,
+      covered: tags.covered || null,
+      indoor: tags.indoor || tags.covered === 'yes' || false,
+      fee: tags.fee || null,
+      operator: tags.operator || null,
+    });
+  });
+
+  allCourts = courts;
+  applyFilters();
+}
+
+// ── Filtering ──
+function applyFilters() {
+  filteredCourts = allCourts.filter(c => {
+    if (filters.type !== 'all' && c.courtType !== filters.type) return false;
+    if (filters.access !== 'all' && c.access !== filters.access) return false;
+    if (filters.litOnly && c.lit !== 'yes') return false;
+    if (searchQuery && !displayName(c).toLowerCase().includes(searchQuery.toLowerCase())) return false;
+    return true;
+  });
+  updateMarkers();
+  renderList();
+  updateCount();
+}
+
+// ── Markers ──
+function markerColor(c) {
+  if (c.indoor || c.covered === 'yes') return '#2c6e49';
+  if (c.lit === 'yes') return '#c17900';
+  return '#e8533a';
+}
+
+function makeIcon(c, isActive) {
+  const color = markerColor(c);
+  const r = isActive ? 11 : 8;
+  const ring = isActive ? `<circle cx="12" cy="12" r="15" fill="none" stroke="${color}" stroke-width="2.5" opacity="0.35"/>` : '';
+  return L.divIcon({
+    className: '',
+    html: `<svg width="24" height="24" viewBox="0 0 24 24" style="overflow:visible">
+      ${ring}
+      <circle cx="12" cy="12" r="${r + 3}" fill="white"/>
+      <circle cx="12" cy="12" r="${r}" fill="${color}"/>
+    </svg>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+  });
+}
+
+function clearMarkers() {
+  Object.values(activeMarkers).forEach(m => map.removeLayer(m));
+  activeMarkers = {};
+}
+
+function updateMarkers() {
+  // Remove markers no longer in filtered set
+  const filteredIds = new Set(filteredCourts.map(c => c.id));
+  Object.entries(activeMarkers).forEach(([id, marker]) => {
+    if (!filteredIds.has(id)) { map.removeLayer(marker); delete activeMarkers[id]; }
+  });
+
+  // Add new markers
+  filteredCourts.forEach(c => {
+    if (activeMarkers[c.id]) {
+      // Update icon if active state changed
+      activeMarkers[c.id].setIcon(makeIcon(c, c.id === activeId));
+      return;
+    }
+    const marker = L.marker([c.lat, c.lng], { icon: makeIcon(c, c.id === activeId) });
+    marker.on('click', () => selectCourt(c.id));
+    marker.addTo(map);
+    activeMarkers[c.id] = marker;
+  });
+}
+
+// ── Sidebar ──
+function displayName(c) {
+  if (c.name) return c.name;
+  const type = c.courtType ? c.courtType.replace('_', '-') + ' court' : 'Handball court';
+  return type.charAt(0).toUpperCase() + type.slice(1);
+}
+
+function courtTypeBadge(c) {
+  if (!c.courtType) return '';
+  const cls = { '1_wall': 'wall1', '3_wall': 'wall3', '4_wall': 'wall4' }[c.courtType] || '';
+  const label = c.courtType.replace('_', '-');
+  return `<span class="tag ${cls}">${label}</span>`;
+}
+
+function renderList() {
+  const list = document.getElementById('courtList');
+  if (!filteredCourts.length) {
+    const zoom = map.getZoom();
+    if (zoom < MIN_ZOOM) {
+      list.innerHTML = `<div class="no-results">Zoom in to see courts.<br>Queries begin at zoom ${MIN_ZOOM}.</div>`;
+    } else {
+      list.innerHTML = `<div class="no-results">No courts found in this area.<br><a href="https://www.openstreetmap.org/edit" target="_blank">Add one to OSM ↗</a></div>`;
+    }
+    return;
+  }
+
+  list.innerHTML = '';
+  filteredCourts.forEach(c => {
+    const el = document.createElement('div');
+    el.className = 'court-item' + (c.id === activeId ? ' active' : '');
+    el.id = `item-${c.id.replace('/', '-')}`;
+    const isIndoor = c.indoor || c.covered === 'yes';
+    el.innerHTML = `
+      <div class="court-name">${displayName(c)}</div>
+      <div class="court-meta">
+        <span>${c.surface || 'surface unknown'}</span>
+        <span>${isIndoor ? 'Indoor' : 'Outdoor'}</span>
+      </div>
+      <div class="court-tags">
+        ${courtTypeBadge(c)}
+        ${isIndoor ? '<span class="tag indoor">Indoor</span>' : '<span class="tag outdoor">Outdoor</span>'}
+        ${c.access === 'yes' || c.access === 'permissive' ? '<span class="tag free">Public</span>' : c.access === 'private' ? '<span class="tag">Private</span>' : ''}
+        ${c.lit === 'yes' ? '<span class="tag lit">Lit</span>' : ''}
+      </div>`;
+    el.onclick = () => selectCourt(c.id);
+    list.appendChild(el);
+  });
+}
+
+// ── Select court ──
+function selectCourt(id) {
+  activeId = id;
+  const c = filteredCourts.find(c => c.id === id);
+  if (!c) return;
+
+  // Update all marker icons
+  filteredCourts.forEach(court => {
+    if (activeMarkers[court.id]) {
+      activeMarkers[court.id].setIcon(makeIcon(court, court.id === id));
+    }
+  });
+
+  // Sidebar
+  document.querySelectorAll('.court-item').forEach(el => el.classList.remove('active'));
+  const item = document.getElementById(`item-${id.replace('/', '-')}`);
+  if (item) { item.classList.add('active'); item.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+
+  // Pan map
+  map.panTo([c.lat, c.lng], { animate: true, duration: 0.4 });
+
+  // Detail panel
+  const isIndoor = c.indoor || c.covered === 'yes';
+  document.getElementById('detailName').textContent = displayName(c);
+  document.getElementById('detailType').textContent = c.courtType ? c.courtType.replace(/_/g, '-') : 'Unknown';
+  document.getElementById('detailSurface').textContent = c.surface || 'Unknown';
+  document.getElementById('detailAccess').textContent = c.access || 'Unknown';
+  document.getElementById('detailLit').textContent = c.lit ? (c.lit === 'yes' ? 'Yes' : 'No') : 'Unknown';
+  document.getElementById('detailOperator').textContent = c.operator || (isIndoor ? 'Indoor' : 'Outdoor');
+  document.getElementById('detailOsmLink').href = `https://www.openstreetmap.org/${c.osmType}/${c.osmId}`;
+  document.getElementById('detailEditLink').href = `https://www.openstreetmap.org/edit?${c.osmType}=${c.osmId}`;
+  document.getElementById('detailPanel').classList.add('visible');
+}
+
+function closeDetail() {
+  activeId = null;
+  document.getElementById('detailPanel').classList.remove('visible');
+  document.querySelectorAll('.court-item').forEach(el => el.classList.remove('active'));
+  filteredCourts.forEach(c => {
+    if (activeMarkers[c.id]) activeMarkers[c.id].setIcon(makeIcon(c, false));
+  });
+}
+
+// ── Filters ──
+function setFilter(type, val, btn) {
+  filters[type] = val;
+  btn.closest('.toolbar-group').querySelectorAll('.filter-chip').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  applyFilters();
+}
+
+function toggleLit(btn) {
+  filters.litOnly = !filters.litOnly;
+  btn.classList.toggle('active', filters.litOnly);
+  applyFilters();
+}
+
+function onSearch() {
+  searchQuery = document.getElementById('searchInput').value;
+  applyFilters();
+}
+
+function updateCount() {
+  const n = filteredCourts.length;
+  document.getElementById('countDisplay').textContent = n;
+  document.getElementById('statCount').innerHTML = `<strong>${n}</strong> courts visible`;
+}
+
+// ── Region shortcuts ──
+function jumpTo(key) {
+  document.querySelectorAll('.region-btn').forEach(b => b.classList.remove('active'));
+  if (activeRegion === key) { activeRegion = null; return; }
+  activeRegion = key;
+  const btn = document.querySelector(`.region-btn[onclick="jumpTo('${key}')"]`);
+  if (btn) btn.classList.add('active');
+  const r = REGIONS[key];
+  document.getElementById('sidebarTitle').textContent = r.label;
+  map.flyTo(r.center, r.zoom, { duration: 1.2 });
+}
+
+// ── Map events ──
+// Debounced query on map move/zoom
+function scheduleQuery() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(fetchCourts, DEBOUNCE_MS);
+}
+
+map.on('moveend', scheduleQuery);
+map.on('zoomend', () => {
+  document.getElementById('statZoom').innerHTML = `Zoom: <strong>${map.getZoom()}</strong>`;
+  scheduleQuery();
+});
+
+// ── UI helpers ──
+function showLoading(on) {
+  document.getElementById('loadingBar').classList.toggle('active', on);
+}
+
+function showError(msg) {
+  const el = document.getElementById('statCount');
+  el.classList.add('error');
+  el.textContent = msg;
+  setTimeout(() => { el.classList.remove('error'); updateCount(); }, 4000);
+}
+
+function flashLoad() {
+  showLoading(true);
+  setTimeout(() => showLoading(false), 700);
+}
+
+// ── Initial state ──
+document.getElementById('zoomNotice').classList.add('visible');
+document.getElementById('statZoom').innerHTML = `Zoom: <strong>4</strong>`;
+document.getElementById('statCount').innerHTML = `<strong>—</strong> courts visible`;
+document.getElementById('countDisplay').textContent = '—';
+document.getElementById('courtList').innerHTML = `<div class="no-results">Zoom in or jump to a region<br>to load courts.</div>`;
+</script>
+</body>
+</html>
